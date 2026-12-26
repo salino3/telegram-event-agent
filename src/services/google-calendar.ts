@@ -228,3 +228,98 @@ export async function deleteGoogleCalendarEventDirect(
     return false;
   }
 }
+
+/**
+ * Update every synced participant's own Google Calendar copy after an edit.
+ * Participants who never synced have google_event_id NULL and are skipped:
+ * joining is separate from syncing.
+ */
+export async function updateAllParticipantGoogleCopies(
+  eventId: number,
+): Promise<void> {
+  const res = await query(
+    `SELECT ep.google_event_id, ga.access_token, ga.refresh_token, ga.email,
+            e.title, e.description, e.location, e.priority,
+            e.start_time, e.end_time,
+            (SELECT content FROM event_attachments
+             WHERE event_id = e.id AND file_type = 'link' LIMIT 1) AS link
+     FROM event_participants ep
+     JOIN events e ON e.id = ep.event_id
+     JOIN google_accounts ga ON ga.id = ep.google_account_id
+     WHERE ep.event_id = $1 AND ep.google_event_id IS NOT NULL`,
+    [eventId],
+  );
+
+  // Sequential on purpose: one shared oauth2Client, credentials change per copy.
+  for (const row of res.rows) {
+    try {
+      oauth2Client.setCredentials({
+        access_token: row.access_token,
+        refresh_token: row.refresh_token,
+      });
+      const priorityLabel = (row.priority || "medium").toUpperCase();
+      const linkSection = row.link ? `\n🔗 Link: ${row.link}` : "";
+      await calendarClient.events.patch({
+        auth: oauth2Client as any,
+        calendarId: row.email || "primary",
+        eventId: row.google_event_id,
+        requestBody: {
+          summary: row.title,
+          description:
+            `[Priority: ${priorityLabel}]${linkSection}\n\n${row.description || ""}`.trim(),
+          location: row.location ?? undefined,
+          start: { dateTime: new Date(row.start_time).toISOString() },
+          end: row.end_time
+            ? { dateTime: new Date(row.end_time).toISOString() }
+            : undefined,
+        },
+      });
+    } catch (error) {
+      console.error(
+        `Error updating participant Google copy for event ${eventId}:`,
+        error,
+      );
+    }
+  }
+}
+
+/**
+ * Delete Google Calendar copies. With accountId, only that participant's
+ * copy (leaving). Without it, every participant copy (global deletion).
+ * Must be called BEFORE the rows are deleted from the database, or pass
+ * copies read beforehand. Here we read first, then delete from Google.
+ */
+export interface ParticipantGoogleCopy {
+  google_event_id: string;
+  access_token: string;
+  refresh_token: string;
+  email: string;
+  account_id: number;
+}
+
+export async function getParticipantGoogleCopies(
+  eventId: number,
+): Promise<ParticipantGoogleCopy[]> {
+  const res = await query(
+    `SELECT ep.google_event_id, ep.account_id,
+            ga.access_token, ga.refresh_token, ga.email
+     FROM event_participants ep
+     JOIN google_accounts ga ON ga.id = ep.google_account_id
+     WHERE ep.event_id = $1 AND ep.google_event_id IS NOT NULL`,
+    [eventId],
+  );
+  return res.rows;
+}
+
+export async function deleteGivenGoogleCopies(
+  copies: ParticipantGoogleCopy[],
+): Promise<void> {
+  for (const row of copies) {
+    await deleteGoogleCalendarEventDirect({
+      googleEventId: row.google_event_id,
+      accessToken: row.access_token,
+      refreshToken: row.refresh_token,
+      email: row.email,
+    });
+  }
+}

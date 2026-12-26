@@ -64,13 +64,19 @@ export async function syncEventCBQ(ctx: CallbackQueryContext<Context>) {
 
     const googleAccount = accountRes.rows[0];
 
-    // 2. Fetch the event details from your database
+    // 2. Fetch the event and this viewer's participant row.
+    // Sync is personal: each participant has their own Google copy.
     const eventRes = await query(
-      `SELECT e.title, e.description, e.location, e.priority, e.start_time, e.end_time, e.google_event_id, ea.content as link
+      `SELECT e.title, e.description, e.location, e.priority, e.start_time, e.end_time,
+              ep.google_event_id AS participant_google_event_id,
+              ep.account_id AS participant_account_id,
+              ea.content as link
    FROM events e
    LEFT JOIN event_attachments ea ON e.id = ea.event_id AND ea.file_type = 'link'
+   LEFT JOIN accounts a ON a.telegram_id = $2
+   LEFT JOIN event_participants ep ON ep.event_id = e.id AND ep.account_id = a.id
    WHERE e.id = $1`,
-      [eventId],
+      [eventId, String(telegramId)],
     );
 
     if (eventRes.rows.length === 0) {
@@ -83,9 +89,17 @@ export async function syncEventCBQ(ctx: CallbackQueryContext<Context>) {
 
     const event = eventRes.rows[0];
 
-    if (event.google_event_id) {
+    if (!event.participant_account_id) {
       await ctx.answerCallbackQuery({
-        text: "✅ Event is already synced with Google Calendar!",
+        text: "⚠️ Join the event first, then sync it to your calendar.",
+        show_alert: true,
+      });
+      return;
+    }
+
+    if (event.participant_google_event_id) {
+      await ctx.answerCallbackQuery({
+        text: "✅ This event is already synced to your Google Calendar!",
         show_alert: true,
       });
       return;
@@ -118,12 +132,18 @@ export async function syncEventCBQ(ctx: CallbackQueryContext<Context>) {
       return;
     }
 
-    // 4. Update the event in PostgreSQL with the new google_event_id and google_account_id
+    // 4. Save the copy on this participant's row only. The events table
+    // keeps the creator's legacy pair and is not overwritten.
     await query(
-      `UPDATE events 
-       SET google_event_id = $1, google_account_id = $2 
-       WHERE id = $3`,
-      [syncResult.id, googleAccount.google_account_id, eventId],
+      `UPDATE event_participants
+       SET google_event_id = $1, google_account_id = $2
+       WHERE event_id = $3 AND account_id = $4`,
+      [
+        syncResult.id,
+        syncResult.googleAccountId ?? googleAccount.google_account_id,
+        eventId,
+        event.participant_account_id,
+      ],
     );
 
     // 5. Acknowledge button click successfully
