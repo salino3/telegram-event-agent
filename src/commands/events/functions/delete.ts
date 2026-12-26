@@ -1,6 +1,9 @@
 import { CallbackQueryContext, CommandContext, Context } from "grammy";
 import { aiChatSessions, userSessions } from "../../../session/store.js";
-import { deleteGoogleCalendarEventDirect } from "../../../services/google-calendar.js";
+import {
+  deleteGivenGoogleCopies,
+  getParticipantGoogleCopies,
+} from "../../../services/google-calendar.js";
 import { query } from "../../../db.js";
 
 /**
@@ -47,6 +50,10 @@ export async function deleteEventCQB(ctx: CallbackQueryContext<Context>) {
   try {
     // 1. Acknowledge callback query immediately to stop the Telegram loading spinner
     await ctx.answerCallbackQuery({ text: "Processing..." }).catch(() => {});
+
+    // Read Google copies BEFORE the database delete removes the rows.
+    // Which copies die depends on the action decided below.
+    const googleCopies = await getParticipantGoogleCopies(eventId);
 
     // 2. Single Atomic SQL Sentence:
     // - Identifies user account & role
@@ -97,14 +104,10 @@ export async function deleteEventCQB(ctx: CallbackQueryContext<Context>) {
          UNION ALL
          SELECT * FROM leave_action
        )
-       SELECT 
+       SELECT
          ca.action_type,
-         ca.google_event_id,
-         ga.access_token,
-         ga.refresh_token,
-         ga.email
-       FROM combined_action ca
-       LEFT JOIN google_accounts ga ON ca.google_account_id = ga.id`,
+         (SELECT account_id FROM user_info) AS account_id
+       FROM combined_action ca`,
       [eventId, String(telegramId)],
     );
 
@@ -113,22 +116,14 @@ export async function deleteEventCQB(ctx: CallbackQueryContext<Context>) {
       return;
     }
 
-    const { action_type, google_event_id, access_token, refresh_token, email } =
-      res.rows[0];
+    const { action_type, account_id } = res.rows[0];
 
     if (action_type === "global_deleted") {
-      // Delete from Google Calendar if synced globally
-      if (google_event_id && access_token) {
-        try {
-          await deleteGoogleCalendarEventDirect({
-            googleEventId: google_event_id,
-            accessToken: access_token,
-            refreshToken: refresh_token,
-            email: email,
-          });
-        } catch (calErr) {
-          console.error("Google Calendar deletion error:", calErr);
-        }
+      // No admins remain: delete every participant's Google copy.
+      try {
+        await deleteGivenGoogleCopies(googleCopies);
+      } catch (calErr) {
+        console.error("Google Calendar deletion error:", calErr);
       }
 
       // Clean up the card message and reply
@@ -140,6 +135,15 @@ export async function deleteEventCQB(ctx: CallbackQueryContext<Context>) {
         "🗑️ Event has been completely deleted from the database and Google Calendar because no other administrators remained.",
       );
     } else {
+      // Leaving: delete only this person's own Google copy.
+      try {
+        await deleteGivenGoogleCopies(
+          googleCopies.filter((copy) => copy.account_id === account_id),
+        );
+      } catch (calErr) {
+        console.error("Google Calendar deletion error:", calErr);
+      }
+
       try {
         await ctx.deleteMessage();
       } catch (e) {}
@@ -171,6 +175,8 @@ export async function participantLeaveEvent(
   }
 
   try {
+    const googleCopies = await getParticipantGoogleCopies(eventId);
+
     // Single Atomic SQL Query: Finds user account and deletes them from event_participants in one go
     const deleteRes = await query(
       `WITH user_account AS (
@@ -182,7 +188,8 @@ export async function participantLeaveEvent(
          WHERE ep.event_id = $1 AND ep.account_id = ua.id
          RETURNING ep.event_id
        )
-       SELECT rp.event_id FROM removed_participant rp`,
+       SELECT rp.event_id, (SELECT id FROM user_account) AS account_id
+       FROM removed_participant rp`,
       [eventId, String(telegramId)],
     );
 
@@ -192,6 +199,17 @@ export async function participantLeaveEvent(
         text: "⚠️ You are not registered as a participant for this event.",
       });
       return;
+    }
+
+    // Delete only this participant's own Google copy.
+    try {
+      await deleteGivenGoogleCopies(
+        googleCopies.filter(
+          (copy) => copy.account_id === deleteRes.rows[0].account_id,
+        ),
+      );
+    } catch (calErr) {
+      console.error("Google Calendar deletion error:", calErr);
     }
 
     // 2. Acknowledge button click

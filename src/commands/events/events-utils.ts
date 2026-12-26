@@ -1,6 +1,6 @@
 import { Context, InlineKeyboard } from "grammy";
 import { query } from "../../db.js";
-import { updateGoogleCalendarEvent } from "../../services/google-calendar.js";
+import { updateAllParticipantGoogleCopies } from "../../services/google-calendar.js";
 import { utilitiesApp } from "../../utils/utilities-app.js";
 import { userSessions } from "../../session/store.js";
 import {
@@ -105,25 +105,9 @@ export async function handleAttachmentUpdate(
       return;
     }
 
-    // IF FILE TYPE IS LINK -> SYNC TO GOOGLE CALENDAR
+    // IF FILE TYPE IS LINK -> update every synced participant copy
     if (fileType === "link") {
-      // Query google_event_id for this event
-      const evtRes = await query(
-        `SELECT google_event_id FROM events WHERE id = $1`,
-        [eventId],
-      );
-
-      const googleEventId = evtRes.rows[0]?.google_event_id;
-
-      if (googleEventId) {
-        // Trigger Google Calendar sync with the new link URL!
-        await updateGoogleCalendarEvent({
-          telegramId,
-          eventId,
-          googleEventId,
-          link: fileId, // Pass the new link URL
-        });
-      }
+      await updateAllParticipantGoogleCopies(eventId);
     }
 
     userSessions.delete(telegramId);
@@ -229,22 +213,9 @@ export async function saveEventUpdate(
       return;
     }
 
-    // Sync to Google Calendar target account
-    if (updatedEvt.google_event_id) {
-      await updateGoogleCalendarEvent({
-        telegramId,
-        eventId,
-        googleEventId: updatedEvt.google_event_id,
-        title: updatedEvt.title,
-        description: updatedEvt.description,
-        location: updatedEvt.location,
-        priority: updatedEvt.priority,
-        startTime: new Date(updatedEvt.start_time),
-        endTime: updatedEvt.end_time
-          ? new Date(updatedEvt.end_time)
-          : undefined,
-      });
-    }
+    // Update every synced participant's own Google Calendar copy.
+    // No Telegram message is sent; participants who never synced are skipped.
+    await updateAllParticipantGoogleCopies(eventId);
 
     // Clean up active session
     userSessions.delete(telegramId);
@@ -299,19 +270,16 @@ export async function sendUpdatedEventCard(
      ga.email,
      ep.role AS user_role,
      ep.account_id AS participant_account_id,
+     ep.google_event_id AS participant_google_event_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'photo' LIMIT 1) AS photo_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'document' LIMIT 1) AS document_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'video' LIMIT 1) AS video_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'link' LIMIT 1) AS link_id
    FROM events e
    JOIN accounts creator_acc ON e.creator_id = creator_acc.id
-   LEFT JOIN google_accounts ga 
-     ON ga.id = COALESCE(
-       e.google_account_id, 
-       (SELECT id FROM google_accounts WHERE account_id = e.creator_id AND is_default = TRUE LIMIT 1)
-     )
    LEFT JOIN accounts viewer_acc ON viewer_acc.telegram_id = $2
    LEFT JOIN event_participants ep ON ep.event_id = e.id AND ep.account_id = viewer_acc.id
+   LEFT JOIN google_accounts ga ON ga.id = ep.google_account_id
    WHERE e.id = $1 
      AND (
        creator_acc.telegram_id = $2 
@@ -338,7 +306,9 @@ export async function sendUpdatedEventCard(
 
     // Email badge line
     const emailLine: string = `📬 <b>Saved To: <code>${
-      evt.email ? escapeHtml(evt.email) : "No Calendar Linked"
+      evt.participant_google_event_id && evt.email
+        ? escapeHtml(evt.email)
+        : "No Calendar Linked"
     }</code></b>\n`;
 
     // Attachment indicators in caption
@@ -372,7 +342,7 @@ export async function sendUpdatedEventCard(
     const isParticipant = evt.participant_account_id !== null && !isAdmin;
 
     const actionKeyboard = new InlineKeyboard();
-    const isLinked = Boolean(evt.email);
+    const isLinked = Boolean(evt.participant_google_event_id);
 
     if (!isLinked) {
       actionKeyboard

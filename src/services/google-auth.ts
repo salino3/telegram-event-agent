@@ -13,6 +13,24 @@ export const oauth2Client = new OAuth2Client(
   GOOGLE_REDIRECT_URI,
 );
 
+/**
+ * A fresh OAuth client per Google call. The shared oauth2Client above is
+ * only for generating auth URLs: setting user credentials on a shared
+ * client is a race condition when two users sync at the same moment.
+ */
+export function createOAuthClient(accessToken: string, refreshToken: string) {
+  const client = new OAuth2Client(
+    GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET,
+    GOOGLE_REDIRECT_URI,
+  );
+  client.setCredentials({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+  });
+  return client;
+}
+
 const SCOPES = [
   "https://www.googleapis.com/auth/calendar",
   "https://www.googleapis.com/auth/userinfo.email",
