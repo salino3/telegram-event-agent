@@ -1,5 +1,5 @@
 import { calendar, calendar_v3 } from "@googleapis/calendar";
-import { oauth2Client } from "./google-auth.js";
+import { createOAuthClient } from "./google-auth.js";
 import { query } from "../db.js";
 
 // Initialize calendar client without auth attached globally
@@ -72,8 +72,8 @@ export async function createGoogleCalendarEvent(
     const { google_account_id, access_token, refresh_token, email } =
       dbRes.rows[0];
 
-    // 2. Set credentials and handle refresh token logic
-    oauth2Client.setCredentials({ access_token, refresh_token });
+    // 2. Fresh OAuth client for this user only (no shared credentials)
+    const auth = createOAuthClient(access_token, refresh_token);
 
     const priorityLabel = (input.priority || "medium").toUpperCase();
     const linkSection = input.link ? `\n🔗 Link: ${input.link}` : "";
@@ -83,7 +83,7 @@ export async function createGoogleCalendarEvent(
 
     // 3. Create event using the exact account email instead of default primary
     const response = await calendarClient.events.insert({
-      auth: oauth2Client as any,
+      auth: auth as any,
       calendarId: email || "primary",
       requestBody: {
         summary: input.title,
@@ -155,7 +155,7 @@ export async function updateGoogleCalendarEvent(
       existing_link,
     } = dbRes.rows[0];
 
-    oauth2Client.setCredentials({ access_token, refresh_token });
+    const auth = createOAuthClient(access_token, refresh_token);
 
     // Fall back to DB values if input properties are undefined
     const finalPriority =
@@ -193,7 +193,7 @@ export async function updateGoogleCalendarEvent(
     }
 
     await calendarClient.events.patch({
-      auth: oauth2Client as any,
+      auth: auth as any,
       calendarId: email || "primary",
       eventId: input.googleEventId,
       requestBody,
@@ -211,13 +211,10 @@ export async function deleteGoogleCalendarEventDirect(
   params: DirectDeleteParams,
 ): Promise<boolean> {
   try {
-    oauth2Client.setCredentials({
-      access_token: params.accessToken,
-      refresh_token: params.refreshToken,
-    });
+    const auth = createOAuthClient(params.accessToken, params.refreshToken);
 
     await calendarClient.events.delete({
-      auth: oauth2Client as any,
+      auth: auth as any,
       calendarId: params.email, // Deletes explicitly from the owning Google Account calendar
       eventId: params.googleEventId,
     });
@@ -246,21 +243,19 @@ export async function updateAllParticipantGoogleCopies(
      FROM event_participants ep
      JOIN events e ON e.id = ep.event_id
      JOIN google_accounts ga ON ga.id = ep.google_account_id
-     WHERE ep.event_id = $1 AND ep.google_event_id IS NOT NULL`,
+     WHERE ep.event_id = $1 AND ep.google_event_id IS NOT NULL
+       AND ep.google_event_id NOT LIKE 'syncing:%'`,
     [eventId],
   );
 
-  // Sequential on purpose: one shared oauth2Client, credentials change per copy.
+  // One fresh OAuth client per copy; sequential keeps Google calls ordered.
   for (const row of res.rows) {
     try {
-      oauth2Client.setCredentials({
-        access_token: row.access_token,
-        refresh_token: row.refresh_token,
-      });
+      const auth = createOAuthClient(row.access_token, row.refresh_token);
       const priorityLabel = (row.priority || "medium").toUpperCase();
       const linkSection = row.link ? `\n🔗 Link: ${row.link}` : "";
       await calendarClient.events.patch({
-        auth: oauth2Client as any,
+        auth: auth as any,
         calendarId: row.email || "primary",
         eventId: row.google_event_id,
         requestBody: {
@@ -305,7 +300,8 @@ export async function getParticipantGoogleCopies(
             ga.access_token, ga.refresh_token, ga.email
      FROM event_participants ep
      JOIN google_accounts ga ON ga.id = ep.google_account_id
-     WHERE ep.event_id = $1 AND ep.google_event_id IS NOT NULL`,
+     WHERE ep.event_id = $1 AND ep.google_event_id IS NOT NULL
+       AND ep.google_event_id NOT LIKE 'syncing:%'`,
     [eventId],
   );
   return res.rows;
