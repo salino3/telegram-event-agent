@@ -1,5 +1,6 @@
 import { CallbackQueryContext, CommandContext, Context } from "grammy";
 import { query } from "../../../db.js";
+import { safeError } from "../../../utils/safe-error.js";
 import { userSessions } from "../../../session/store.js";
 import { WizardStep } from "../../../types/session.js";
 import { createGoogleCalendarEvent } from "../../../services/google-calendar.js";
@@ -179,7 +180,7 @@ export async function syncEventCBQ(ctx: CallbackQueryContext<Context>) {
       "🔄 <b>Event Synchronized!</b>\n\n",
     );
   } catch (error: unknown) {
-    console.error("❌ Error creating Google Calendar event:", error);
+    console.error("❌ Error creating Google Calendar event:", safeError(error));
 
     const err = error as {
       response?: { data?: { error?: string } };

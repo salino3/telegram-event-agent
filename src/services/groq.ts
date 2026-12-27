@@ -1,6 +1,7 @@
 import { createGroq } from "@ai-sdk/groq";
 import { generateText } from "ai";
 import { cachedDbSchema } from "../utils/fetch-db-schema.js";
+import { safeError } from "../utils/safe-error.js";
 import { GROQ_API_KEY } from "../constants.js";
 
 const groq = createGroq({
@@ -62,7 +63,7 @@ export async function generateSqlQuery(userPrompt: string): Promise<string> {
 
     return rawContent;
   } catch (err: unknown) {
-    console.error("Groq Request Failure:", err);
+    console.error("Groq Request Failure:", safeError(err));
     throw err;
   }
 }
