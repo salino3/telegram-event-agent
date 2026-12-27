@@ -146,15 +146,17 @@ export async function saveEventUpdate(
   try {
     let dbRes;
 
-    // Helper condition snippet to check if the user is either the creator OR an admin participant
-    const adminCheckClause = `
-      WHERE id = $3 AND (
-        creator_id = (SELECT id FROM accounts WHERE telegram_id = $4)
+    // Admin check: user is the creator OR an admin participant.
+    // The clause is a function because each branch passes a different
+    // number of parameters, so the placeholder positions differ.
+    const adminCheckClause = (eventParam: number, telegramParam: number) => `
+      WHERE id = $${eventParam} AND (
+        creator_id = (SELECT id FROM accounts WHERE telegram_id = $${telegramParam})
         OR EXISTS (
-          SELECT 1 FROM event_participants ep 
-          JOIN accounts a ON a.id = ep.account_id 
-          WHERE ep.event_id = events.id 
-            AND a.telegram_id = $4 
+          SELECT 1 FROM event_participants ep
+          JOIN accounts a ON a.id = ep.account_id
+          WHERE ep.event_id = events.id
+            AND a.telegram_id = $${telegramParam}
             AND ep.role = 'admin'
         )
       )
@@ -185,20 +187,20 @@ export async function saveEventUpdate(
         }
       }
 
-      // Update both start_time and end_time together with Admin check
+      // 4 parameters: $1 start, $2 end, $3 eventId, $4 telegramId
       dbRes = await query(
-        `UPDATE events 
-         SET start_time = $1, end_time = $2, updated_at = CURRENT_TIMESTAMP 
-         ${adminCheckClause}
+        `UPDATE events
+         SET start_time = $1, end_time = $2, updated_at = CURRENT_TIMESTAMP
+         ${adminCheckClause(3, 4)}
          RETURNING google_event_id, title, description, location, priority, start_time, end_time`,
         [value, newEndTime, eventId, String(telegramId)],
       );
     } else {
-      // Standard update for single fields with Admin check
+      // 3 parameters: $1 value, $2 eventId, $3 telegramId
       dbRes = await query(
-        `UPDATE events 
-         SET ${field} = $1, updated_at = CURRENT_TIMESTAMP 
-         ${adminCheckClause}
+        `UPDATE events
+         SET ${field} = $1, updated_at = CURRENT_TIMESTAMP
+         ${adminCheckClause(2, 3)}
          RETURNING google_event_id, title, description, location, priority, start_time, end_time`,
         [value, eventId, String(telegramId)],
       );
