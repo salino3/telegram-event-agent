@@ -1,10 +1,11 @@
 import { CallbackQueryContext, CommandContext, Context } from "grammy";
+import { query } from "../../../db.js";
 import { aiChatSessions, userSessions } from "../../../session/store.js";
 import {
   deleteGivenGoogleCopies,
   getParticipantGoogleCopies,
 } from "../../../services/google-calendar.js";
-import { query } from "../../../db.js";
+import { safeError } from "../../../utils/safe-error.js";
 
 /**
  * Command: /cancel
@@ -123,7 +124,7 @@ export async function deleteEventCQB(ctx: CallbackQueryContext<Context>) {
       try {
         await deleteGivenGoogleCopies(googleCopies);
       } catch (calErr) {
-        console.error("Google Calendar deletion error:", calErr);
+        console.error("Google Calendar deletion error:", safeError(calErr));
       }
 
       // Clean up the card message and reply
@@ -141,7 +142,7 @@ export async function deleteEventCQB(ctx: CallbackQueryContext<Context>) {
           googleCopies.filter((copy) => copy.account_id === account_id),
         );
       } catch (calErr) {
-        console.error("Google Calendar deletion error:", calErr);
+        console.error("Google Calendar deletion error:", safeError(calErr));
       }
 
       try {
@@ -209,7 +210,7 @@ export async function participantLeaveEvent(
         ),
       );
     } catch (calErr) {
-      console.error("Google Calendar deletion error:", calErr);
+      console.error("Google Calendar deletion error:", safeError(calErr));
     }
 
     // 2. Acknowledge button click

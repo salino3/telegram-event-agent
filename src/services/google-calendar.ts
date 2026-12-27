@@ -1,6 +1,7 @@
 import { calendar, calendar_v3 } from "@googleapis/calendar";
 import { createOAuthClient } from "./google-auth.js";
 import { query } from "../db.js";
+import { safeError } from "../utils/safe-error.js";
 
 // Initialize calendar client without auth attached globally
 const calendarClient = calendar({ version: "v3" });
@@ -108,7 +109,7 @@ export async function createGoogleCalendarEvent(
       googleEmail: email,
     };
   } catch (error) {
-    console.error("❌ Error creating Google Calendar event:", error);
+    console.error("❌ Error creating Google Calendar event:", safeError(error));
     return {
       id: null,
       htmlLink: null,
@@ -201,7 +202,7 @@ export async function updateGoogleCalendarEvent(
 
     return true;
   } catch (error) {
-    console.error("❌ Error updating Google Calendar event:", error);
+    console.error("❌ Error updating Google Calendar event:", safeError(error));
     return false;
   }
 }
@@ -221,7 +222,7 @@ export async function deleteGoogleCalendarEventDirect(
 
     return true;
   } catch (error) {
-    console.error("Error deleting Google Calendar event:", error);
+    console.error("Error deleting Google Calendar event:", safeError(error));
     return false;
   }
 }
