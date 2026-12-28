@@ -160,7 +160,7 @@ startComposer.command("start", async (ctx: CommandContext<Context>) => {
     // 3. Standard Welcome Message (if no deep link payload)
     const welcomeMessage =
       `👋 <b>Welcome to Event Manager Bot, ${firstName}!</b>\n\n` +
-      `Your account is active. I can help you manage your personal events and appointments easily.\n\n` +
+      `Your account is active. I help you manage your appointments easily, your personal events, share private events with friends, and discover public events.\n\n` +
       `📌 <b>Available Commands:</b>\n` +
       `• /new_event - Create a new event or appointment\n` +
       `• /my_accounts - Your listed accounts\n` +
