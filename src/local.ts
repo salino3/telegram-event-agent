@@ -154,6 +154,10 @@ async function main() {
     },
     { command: "all_events", description: "List all events" },
     { command: "cancel", description: "Cancel current active process" },
+    {
+      command: "help",
+      description: "What this chatbot does and how to use it",
+    },
   ]);
 
   console.log("Webhook deleted. starting bot locally...");

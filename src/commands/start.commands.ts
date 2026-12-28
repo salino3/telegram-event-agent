@@ -162,6 +162,7 @@ startComposer.command("start", async (ctx: CommandContext<Context>) => {
       `👋 <b>Welcome to Event Manager Bot, ${firstName}!</b>\n\n` +
       `Your account is active. I help you manage your appointments easily, your personal events, share private events with friends, and discover public events.\n\n` +
       `📌 <b>Available Commands:</b>\n` +
+      `• /help - What this chatbot does and how to use it\n` +
       `• /new_event - Create a new event or appointment\n` +
       `• /my_accounts - Your listed accounts\n` +
       `• /ai - Active AI mode and ask about your events in your own words\n` +
