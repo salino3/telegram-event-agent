@@ -163,7 +163,7 @@ startComposer.command("start", async (ctx: CommandContext<Context>) => {
       `Your account is active. I can help you manage your personal events and appointments easily.\n\n` +
       `📌 <b>Available Commands:</b>\n` +
       `• /new_event - Create a new event or appointment\n` +
-      `• /accounts - Your listed accounts\n` +
+      `• /my_accounts - Your listed accounts\n` +
       `• /ai - Active AI mode\n` +
       `• /upcoming_events - View all your scheduled upcoming events\n` +
       `• /connect_google - Connect your Google Calendar account\n` +
