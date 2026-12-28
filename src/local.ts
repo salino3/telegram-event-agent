@@ -138,7 +138,7 @@ async function main() {
   // Register bot commands in Telegram
   await bot.api.setMyCommands([
     { command: "start", description: "Initialize user session" },
-    { command: "accounts", description: "Your list accounts" },
+    { command: "my_accounts", description: "Your list accounts" },
     { command: "new_event", description: "Create a new appointment or event" },
     {
       command: "upcoming_events",
@@ -146,7 +146,7 @@ async function main() {
     },
     {
       command: "ai",
-      description: "Active AI mode",
+      description: "Active AI mode and ask about your events in your own words",
     },
     {
       command: "connect_google",
