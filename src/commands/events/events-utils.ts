@@ -273,6 +273,7 @@ export async function sendUpdatedEventCard(
      ep.role AS user_role,
      ep.account_id AS participant_account_id,
      ep.google_event_id AS participant_google_event_id,
+     (SELECT COUNT(*)::int FROM event_participants WHERE event_id = e.id) AS participant_count,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'photo' LIMIT 1) AS photo_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'document' LIMIT 1) AS document_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'video' LIMIT 1) AS video_id,
@@ -332,6 +333,7 @@ export async function sendUpdatedEventCard(
       `🚨 <b>Priority:</b> ${priorityFormatted}\n` +
       `📅 <b>Date:</b> ${formattedDate}\n` +
       `📍 <b>Location:</b> ${escapeHtml(evt.location || "N/A")}\n` +
+      `👥 <b>Participants:</b> ${evt.participant_count}\n` +
       `📝 <b>Description:</b> ${escapeHtml(evt.description || "N/A")}` +
       `${videoLine}` +
       `${linkLine}` +
