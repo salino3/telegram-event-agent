@@ -6,7 +6,7 @@ export const accountsComposer = new Composer();
 /**
  * /accounts - List linked Google accounts and manage defaults
  */
-accountsComposer.command("accounts", async (ctx) => {
+accountsComposer.command("my_accounts", async (ctx) => {
   const telegramId = ctx.from?.id;
   if (!telegramId) return;
 

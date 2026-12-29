@@ -178,8 +178,8 @@ async function handleTextMessage(ctx: TextContextType, next: NextFunction) {
            WHERE a.telegram_id = $1
            RETURNING id, creator_id
          )
-         INSERT INTO event_participants (event_id, account_id, google_account_id, role, status)
-         SELECT id, creator_id, $9, 'admin', 'accepted'
+         INSERT INTO event_participants (event_id, account_id, google_account_id, google_event_id, role, status)
+         SELECT id, creator_id, $9, $8, 'admin', 'accepted'
          FROM new_event
          RETURNING event_id AS id;`,
         [

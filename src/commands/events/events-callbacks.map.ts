@@ -18,6 +18,7 @@ import {
   watchVideoEventCQB,
 } from "./functions/put.js";
 import { aiCQB } from "./chatbot-functions/chatbot-get.js";
+import { helpCQB } from "../help/help-commands.js";
 
 export type CallbackHandler = (
   ctx: CallbackQueryContext<Context>,
@@ -50,6 +51,7 @@ export const eventCallbackRoutes: CallbackRoute[] = [
     trigger: "ai",
     handler: aiCQB,
   },
+  { type: "command", trigger: "help", handler: helpCQB },
   // Callbacks
   {
     type: "callback",

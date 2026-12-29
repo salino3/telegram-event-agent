@@ -61,6 +61,8 @@ export interface EventCardRow {
   creator_telegram_id: string | number;
   user_role: EventParticipantsRoleType;
   participant_account_id: number | null;
+  participant_google_event_id: string | null;
+  participant_count: number;
 }
 
 export type TextContextType = Filter<Context, "message:text">;

@@ -297,4 +297,7 @@ main()
     const dbModule = await import("../src/db.js").catch(() => null);
     await dbModule?.db.end().catch(() => {});
     await dbModule?.dbReadOnly.end().catch(() => {});
+    // Redis is opened by imported handlers and would keep the process
+    // alive, blocking the run-all-mocks loop. Exit explicitly.
+    process.exit(process.exitCode ?? 0);
   });

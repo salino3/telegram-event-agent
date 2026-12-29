@@ -1,6 +1,6 @@
 import { Context, InlineKeyboard } from "grammy";
 import { query } from "../../db.js";
-import { updateGoogleCalendarEvent } from "../../services/google-calendar.js";
+import { updateAllParticipantGoogleCopies } from "../../services/google-calendar.js";
 import { utilitiesApp } from "../../utils/utilities-app.js";
 import { userSessions } from "../../session/store.js";
 import {
@@ -105,25 +105,9 @@ export async function handleAttachmentUpdate(
       return;
     }
 
-    // IF FILE TYPE IS LINK -> SYNC TO GOOGLE CALENDAR
+    // IF FILE TYPE IS LINK -> update every synced participant copy
     if (fileType === "link") {
-      // Query google_event_id for this event
-      const evtRes = await query(
-        `SELECT google_event_id FROM events WHERE id = $1`,
-        [eventId],
-      );
-
-      const googleEventId = evtRes.rows[0]?.google_event_id;
-
-      if (googleEventId) {
-        // Trigger Google Calendar sync with the new link URL!
-        await updateGoogleCalendarEvent({
-          telegramId,
-          eventId,
-          googleEventId,
-          link: fileId, // Pass the new link URL
-        });
-      }
+      await updateAllParticipantGoogleCopies(eventId);
     }
 
     userSessions.delete(telegramId);
@@ -162,15 +146,17 @@ export async function saveEventUpdate(
   try {
     let dbRes;
 
-    // Helper condition snippet to check if the user is either the creator OR an admin participant
-    const adminCheckClause = `
-      WHERE id = $3 AND (
-        creator_id = (SELECT id FROM accounts WHERE telegram_id = $4)
+    // Admin check: user is the creator OR an admin participant.
+    // The clause is a function because each branch passes a different
+    // number of parameters, so the placeholder positions differ.
+    const adminCheckClause = (eventParam: number, telegramParam: number) => `
+      WHERE id = $${eventParam} AND (
+        creator_id = (SELECT id FROM accounts WHERE telegram_id = $${telegramParam})
         OR EXISTS (
-          SELECT 1 FROM event_participants ep 
-          JOIN accounts a ON a.id = ep.account_id 
-          WHERE ep.event_id = events.id 
-            AND a.telegram_id = $4 
+          SELECT 1 FROM event_participants ep
+          JOIN accounts a ON a.id = ep.account_id
+          WHERE ep.event_id = events.id
+            AND a.telegram_id = $${telegramParam}
             AND ep.role = 'admin'
         )
       )
@@ -201,20 +187,20 @@ export async function saveEventUpdate(
         }
       }
 
-      // Update both start_time and end_time together with Admin check
+      // 4 parameters: $1 start, $2 end, $3 eventId, $4 telegramId
       dbRes = await query(
-        `UPDATE events 
-         SET start_time = $1, end_time = $2, updated_at = CURRENT_TIMESTAMP 
-         ${adminCheckClause}
+        `UPDATE events
+         SET start_time = $1, end_time = $2, updated_at = CURRENT_TIMESTAMP
+         ${adminCheckClause(3, 4)}
          RETURNING google_event_id, title, description, location, priority, start_time, end_time`,
         [value, newEndTime, eventId, String(telegramId)],
       );
     } else {
-      // Standard update for single fields with Admin check
+      // 3 parameters: $1 value, $2 eventId, $3 telegramId
       dbRes = await query(
-        `UPDATE events 
-         SET ${field} = $1, updated_at = CURRENT_TIMESTAMP 
-         ${adminCheckClause}
+        `UPDATE events
+         SET ${field} = $1, updated_at = CURRENT_TIMESTAMP
+         ${adminCheckClause(2, 3)}
          RETURNING google_event_id, title, description, location, priority, start_time, end_time`,
         [value, eventId, String(telegramId)],
       );
@@ -229,22 +215,9 @@ export async function saveEventUpdate(
       return;
     }
 
-    // Sync to Google Calendar target account
-    if (updatedEvt.google_event_id) {
-      await updateGoogleCalendarEvent({
-        telegramId,
-        eventId,
-        googleEventId: updatedEvt.google_event_id,
-        title: updatedEvt.title,
-        description: updatedEvt.description,
-        location: updatedEvt.location,
-        priority: updatedEvt.priority,
-        startTime: new Date(updatedEvt.start_time),
-        endTime: updatedEvt.end_time
-          ? new Date(updatedEvt.end_time)
-          : undefined,
-      });
-    }
+    // Update every synced participant's own Google Calendar copy.
+    // No Telegram message is sent; participants who never synced are skipped.
+    await updateAllParticipantGoogleCopies(eventId);
 
     // Clean up active session
     userSessions.delete(telegramId);
@@ -299,19 +272,17 @@ export async function sendUpdatedEventCard(
      ga.email,
      ep.role AS user_role,
      ep.account_id AS participant_account_id,
+     ep.google_event_id AS participant_google_event_id,
+     (SELECT COUNT(*)::int FROM event_participants WHERE event_id = e.id) AS participant_count,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'photo' LIMIT 1) AS photo_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'document' LIMIT 1) AS document_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'video' LIMIT 1) AS video_id,
      (SELECT content FROM event_attachments ea WHERE ea.event_id = e.id AND ea.file_type = 'link' LIMIT 1) AS link_id
    FROM events e
    JOIN accounts creator_acc ON e.creator_id = creator_acc.id
-   LEFT JOIN google_accounts ga 
-     ON ga.id = COALESCE(
-       e.google_account_id, 
-       (SELECT id FROM google_accounts WHERE account_id = e.creator_id AND is_default = TRUE LIMIT 1)
-     )
    LEFT JOIN accounts viewer_acc ON viewer_acc.telegram_id = $2
    LEFT JOIN event_participants ep ON ep.event_id = e.id AND ep.account_id = viewer_acc.id
+   LEFT JOIN google_accounts ga ON ga.id = ep.google_account_id
    WHERE e.id = $1 
      AND (
        creator_acc.telegram_id = $2 
@@ -338,7 +309,9 @@ export async function sendUpdatedEventCard(
 
     // Email badge line
     const emailLine: string = `📬 <b>Saved To: <code>${
-      evt.email ? escapeHtml(evt.email) : "No Calendar Linked"
+      evt.participant_google_event_id && evt.email
+        ? escapeHtml(evt.email)
+        : "No Calendar Linked"
     }</code></b>\n`;
 
     // Attachment indicators in caption
@@ -360,6 +333,7 @@ export async function sendUpdatedEventCard(
       `🚨 <b>Priority:</b> ${priorityFormatted}\n` +
       `📅 <b>Date:</b> ${formattedDate}\n` +
       `📍 <b>Location:</b> ${escapeHtml(evt.location || "N/A")}\n` +
+      `👥 <b>Participants:</b> ${evt.participant_count}\n` +
       `📝 <b>Description:</b> ${escapeHtml(evt.description || "N/A")}` +
       `${videoLine}` +
       `${linkLine}` +
@@ -372,7 +346,7 @@ export async function sendUpdatedEventCard(
     const isParticipant = evt.participant_account_id !== null && !isAdmin;
 
     const actionKeyboard = new InlineKeyboard();
-    const isLinked = Boolean(evt.email);
+    const isLinked = Boolean(evt.participant_google_event_id);
 
     if (!isLinked) {
       actionKeyboard

@@ -3,10 +3,16 @@ import { queryReadOnly } from "../db.js";
 async function fetchDbSchema(): Promise<string> {
   try {
     const columnsRes = await queryReadOnly(`
-      SELECT table_name, column_name, data_type 
-      FROM information_schema.columns 
-      WHERE table_schema = 'public' 
-      ORDER BY table_name, ordinal_position;
+      SELECT c.table_name, c.column_name, c.data_type
+      FROM information_schema.columns c
+      JOIN information_schema.column_privileges p
+        ON p.table_schema = c.table_schema
+       AND p.table_name = c.table_name
+       AND p.column_name = c.column_name
+       AND p.grantee = current_user
+       AND p.privilege_type = 'SELECT'
+      WHERE c.table_schema = 'public'
+      ORDER BY c.table_name, c.ordinal_position;
     `);
 
     const fkRes = await queryReadOnly(`
@@ -37,7 +43,15 @@ async function fetchDbSchema(): Promise<string> {
       .map(([table, cols]) => `Table ${table}: ${cols.join(", ")}`)
       .join("\n");
 
+    const allowed = new Set(
+      columnsRes.rows.map((r) => `${r.table_name}.${r.column_name}`),
+    );
     const fkText = fkRes.rows
+      .filter(
+        (fk) =>
+          allowed.has(`${fk.source_table}.${fk.source_column}`) &&
+          allowed.has(`${fk.target_table}.${fk.target_column}`),
+      )
       .map(
         (fk) =>
           `- ${fk.source_table}.${fk.source_column} -> ${fk.target_table}.${fk.target_column}`,

@@ -1,5 +1,5 @@
 import { Context } from "grammy";
-import { queryReadOnly } from "../../../db.js";
+import { query, queryReadOnly } from "../../../db.js";
 import { generateSqlQuery } from "../../../services/groq.js";
 import { utilitiesApp } from "../../../utils/utilities-app.js";
 import { sendUpdatedEventCard } from "../events-utils.js";
@@ -28,8 +28,8 @@ export async function handleAiUserPrompt(ctx: Context) {
   try {
     await ctx.replyWithChatAction("typing");
 
-    // 1. Fetch user's internal account ID using read-only DB
-    const accountRes = await queryReadOnly(
+    // 1. Fetch user's internal account ID
+    const accountRes = await query(
       "SELECT id FROM accounts WHERE telegram_id = $1",
       [String(telegramId)],
     );

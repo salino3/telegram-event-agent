@@ -26,7 +26,36 @@ Fake events have no google_event_id, so no Google Calendar call happens.
 Google Calendar removal on global delete is tested separately with the
 real account.
 
+## Run Task 2 (participant Google Calendar sync state)
+
+From the repository root, with your normal .env (develop database):
+
+```powershell
+$env:MOCK_CONFIRM="develop"; pnpm exec tsx mock/task2-participant-sync.ts
+```
+
+Checks the card "Saved To" per viewer (participant sees
+"No Calendar Linked" plus the Sync button, never the creator's email;
+creator sees their own email, no Sync button), the Sync guards
+(already synced; stranger must join first) and participant leave.
+No Google or Telegram calls happen; real Google copy creation,
+update and deletion are tested separately with the real account.
+
+## Run all mock tests
+
+From the repository root in PowerShell, this runs every mock test
+file in the mock folder, one after another:
+
+```powershell
+$env:MOCK_CONFIRM="develop"; Get-ChildItem mock\*.ts | ForEach-Object { pnpm exec tsx $_.FullName }
+```
+
+Each script still refuses to run without MOCK_CONFIRM=develop,
+seeds its own fake data and cleans it up at the end.
+
 ## Results
 
-2026-12-25 — Task 1 mock test run locally against Neon develop:
-all 6 scenarios passed (all green).
+- 2026-12-25 — Task 1 mock test run locally against Neon develop:
+  all 6 scenarios passed (all green).
+- 2026-12-26 — Task 2 mock test run locally against Neon develop:
+  all checks passed (all green).
