@@ -18,7 +18,8 @@ import {
 } from "./events-utils.js";
 import { TextContextType, WizardStep } from "../../types/session.js";
 import { handleAiUserPrompt } from "./chatbot-functions/chatbot-event-listeners.js";
-import { PRIORITY_EMOJIS } from "../../constants.js";
+import { transcribeVoice } from "../../services/transcription.js";
+import { PRIORITY_EMOJIS, TELEGRAM_BOT_TOKEN } from "../../constants.js";
 
 export const eventsComposer = new Composer();
 
@@ -45,7 +46,7 @@ async function handleTextMessage(ctx: TextContextType, next: NextFunction) {
   const session = userSessions.get(telegramId);
 
   if (aiChatSessions.has(telegramId) && !session) {
-    await handleAiUserPrompt(ctx);
+    await handleAiUserPrompt(ctx, ctx.message.text);
     return;
   }
 
@@ -296,6 +297,52 @@ async function handleTextMessage(ctx: TextContextType, next: NextFunction) {
 }
 
 eventsComposer.on("message:text", handleTextMessage);
+
+/**
+ * Voice messages work only in AI mode (/ai first).
+ * The audio is transcribed, then treated exactly like a typed question.
+ * If the user is creating/editing an event (wizard session), voice is
+ * not sent to AI, same priority rule as text.
+ */
+eventsComposer.on(
+  "message:voice",
+  async (ctx: Filter<Context, "message:voice">) => {
+    const telegramId = ctx.from?.id;
+    if (!telegramId) return;
+
+    if (!aiChatSessions.has(telegramId) || userSessions.has(telegramId)) {
+      await ctx.reply(
+        "🎤 Voice questions work in AI mode to help you. Send /ai first, then your voice message.",
+      );
+      return;
+    }
+
+    try {
+      await ctx.replyWithChatAction("typing");
+      const file = await ctx.getFile();
+      const fileUrl = `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${file.file_path}`;
+      const audioResponse = await fetch(fileUrl);
+      if (!audioResponse.ok) throw new Error("audio download failed");
+      const audio = await audioResponse.arrayBuffer();
+
+      const text = await transcribeVoice(audio);
+      if (!text) {
+        await ctx.reply(
+          "🎤 I could not understand that voice message. Please try again or type your question.",
+        );
+        return;
+      }
+
+      await ctx.reply(`🎤 I understood: "${text}"`);
+      await handleAiUserPrompt(ctx, text);
+    } catch (error) {
+      console.error("Voice message handling failed:", error);
+      await ctx.reply(
+        "🎤 Something went wrong with that voice message. Please try again.",
+      );
+    }
+  },
+);
 
 /**
  * Handle incoming photos for both Event Creation and Event Editing
