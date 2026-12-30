@@ -9,11 +9,10 @@ const { escapeHtml, sanitizeInput } = utilitiesApp();
 // Priority Ordering: If a user is in the middle of creating an event (Wizard Form),
 //  the wizard takes precedence over AI queries so they don't accidentally query Groq
 //  while filling out event fields.
-export async function handleAiUserPrompt(ctx: Context) {
+export async function handleAiUserPrompt(ctx: Context, userPrompt: string) {
   const telegramId = ctx.from?.id;
   if (!telegramId) return;
 
-  const userPrompt = ctx.message?.text;
   if (!userPrompt) return;
 
   if (userPrompt.length > 500) {
