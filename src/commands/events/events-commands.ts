@@ -312,7 +312,7 @@ eventsComposer.on(
 
     if (!aiChatSessions.has(telegramId) || userSessions.has(telegramId)) {
       await ctx.reply(
-        "🎤 Voice questions work in AI mode. Send /ai first, then your voice message.",
+        "🎤 Voice questions work in AI mode to help you. Send /ai first, then your voice message.",
       );
       return;
     }
